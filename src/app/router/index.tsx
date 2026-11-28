@@ -1,9 +1,18 @@
 import { lazy } from 'react';
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { PATHS } from '@/app/router/paths';
-import { RedirectIfAuthenticated, RequireAuth } from '@/app/router/route-guards';
+import {
+  CompanySetupGate,
+  OnboardingCompleteGate,
+  OnboardingEntryGate,
+  RedirectIfAuthenticated,
+  RequireAuth,
+  RequireReady,
+  RequireWorkspace,
+  WorkspaceSetupGate,
+} from '@/app/router/route-guards';
 import { RouteErrorPage } from '@/app/pages/RouteErrorPage';
-import { PlaceholderPage } from '@/app/pages/PlaceholderPage';
+import { UnavailableModulePage } from '@/app/pages/UnavailableModulePage';
 
 const AuthLayout = lazy(() =>
   import('@/app/layouts/AuthLayout').then((mod) => ({ default: mod.AuthLayout }))
@@ -35,9 +44,64 @@ const ResetPasswordPage = lazy(() =>
     default: mod.ResetPasswordPage,
   }))
 );
+const WorkspaceSetupPage = lazy(() =>
+  import('@/modules/onboarding/pages/workspace-setup-page').then((mod) => ({
+    default: mod.WorkspaceSetupPage,
+  }))
+);
+const CompanyProfilePage = lazy(() =>
+  import('@/modules/onboarding/pages/company-profile-page').then((mod) => ({
+    default: mod.CompanyProfilePage,
+  }))
+);
+const OnboardingCompletePage = lazy(() =>
+  import('@/modules/onboarding/pages/onboarding-complete-page').then((mod) => ({
+    default: mod.OnboardingCompletePage,
+  }))
+);
 const DashboardPage = lazy(() =>
   import('@/modules/dashboard/pages/DashboardPage').then((mod) => ({
     default: mod.DashboardPage,
+  }))
+);
+const PartiesListPage = lazy(() =>
+  import('@/modules/parties/pages/parties-list-page').then((mod) => ({
+    default: mod.PartiesListPage,
+  }))
+);
+const CreatePartyPage = lazy(() =>
+  import('@/modules/parties/pages/create-party-page').then((mod) => ({
+    default: mod.CreatePartyPage,
+  }))
+);
+const PartyDetailPage = lazy(() =>
+  import('@/modules/parties/pages/party-detail-page').then((mod) => ({
+    default: mod.PartyDetailPage,
+  }))
+);
+const EditPartyPage = lazy(() =>
+  import('@/modules/parties/pages/edit-party-page').then((mod) => ({
+    default: mod.EditPartyPage,
+  }))
+);
+const CatalogueItemsListPage = lazy(() =>
+  import('@/modules/catalogue/pages/catalogue-items-list-page').then((mod) => ({
+    default: mod.CatalogueItemsListPage,
+  }))
+);
+const CatalogueItemDetailPage = lazy(() =>
+  import('@/modules/catalogue/pages/catalogue-item-detail-page').then((mod) => ({
+    default: mod.CatalogueItemDetailPage,
+  }))
+);
+const CatalogueItemFormPage = lazy(() =>
+  import('@/modules/catalogue/pages/catalogue-item-form-page').then((mod) => ({
+    default: mod.CatalogueItemFormPage,
+  }))
+);
+const CatalogueReferenceDataPage = lazy(() =>
+  import('@/modules/catalogue/pages/catalogue-reference-data-page').then((mod) => ({
+    default: mod.CatalogueReferenceDataPage,
   }))
 );
 
@@ -66,20 +130,72 @@ export const routes: RouteObject[] = [
         element: <RequireAuth />,
         children: [
           {
-            element: <AppLayout />,
+            element: <RequireWorkspace />,
             children: [
               { index: true, element: <Navigate to={PATHS.appDashboard} replace /> },
-              { path: 'dashboard', element: <DashboardPage /> },
-              { path: 'sales', element: <PlaceholderPage label="Sales" /> },
-              { path: 'purchases', element: <PlaceholderPage label="Purchases" /> },
-              { path: 'inventory', element: <PlaceholderPage label="Inventory" /> },
-              { path: 'parties', element: <PlaceholderPage label="Parties" /> },
-              { path: 'payments', element: <PlaceholderPage label="Payments" /> },
-              { path: 'accounting', element: <PlaceholderPage label="Accounting" /> },
-              { path: 'banking', element: <PlaceholderPage label="Banking" /> },
-              { path: 'expenses', element: <PlaceholderPage label="Expenses" /> },
-              { path: 'reports', element: <PlaceholderPage label="Reports" /> },
-              { path: 'settings', element: <PlaceholderPage label="Settings" /> },
+              { path: 'onboarding', element: <OnboardingEntryGate /> },
+              {
+                path: 'onboarding/workspace',
+                element: <WorkspaceSetupGate />,
+                children: [{ index: true, element: <WorkspaceSetupPage /> }],
+              },
+              {
+                path: 'onboarding/company',
+                element: <CompanySetupGate />,
+                children: [{ index: true, element: <CompanyProfilePage /> }],
+              },
+              {
+                path: 'onboarding/complete',
+                element: <OnboardingCompleteGate />,
+                children: [{ index: true, element: <OnboardingCompletePage /> }],
+              },
+              {
+                element: <RequireReady />,
+                children: [
+                  {
+                    element: <AppLayout />,
+                    children: [
+                      { path: 'dashboard', element: <DashboardPage /> },
+                      { path: 'sales', element: <UnavailableModulePage /> },
+                      { path: 'purchases', element: <UnavailableModulePage /> },
+                      { path: 'payments', element: <UnavailableModulePage /> },
+                      { path: 'expenses', element: <UnavailableModulePage /> },
+                      {
+                        path: 'parties',
+                        children: [
+                          { index: true, element: <PartiesListPage /> },
+                          { path: 'new', element: <CreatePartyPage /> },
+                          { path: ':partyId', element: <PartyDetailPage /> },
+                          { path: ':partyId/edit', element: <EditPartyPage /> },
+                        ],
+                      },
+                      {
+                        path: 'items',
+                        children: [
+                          { index: true, element: <CatalogueItemsListPage /> },
+                          {
+                            path: 'new',
+                            element: <CatalogueItemFormPage mode="create" />,
+                          },
+                          { path: 'settings', element: <CatalogueReferenceDataPage /> },
+                          { path: ':itemId', element: <CatalogueItemDetailPage /> },
+                          {
+                            path: ':itemId/edit',
+                            element: <CatalogueItemFormPage mode="edit" />,
+                          },
+                        ],
+                      },
+                      { path: 'inventory', element: <UnavailableModulePage /> },
+                      { path: 'cash-bank', element: <UnavailableModulePage /> },
+                      { path: 'accounting', element: <UnavailableModulePage /> },
+                      { path: 'gst', element: <UnavailableModulePage /> },
+                      { path: 'reports', element: <UnavailableModulePage /> },
+                      { path: 'settings', element: <UnavailableModulePage /> },
+                      { path: 'help', element: <UnavailableModulePage /> },
+                    ],
+                  },
+                ],
+              },
             ],
           },
         ],

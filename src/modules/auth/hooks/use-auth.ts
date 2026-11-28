@@ -11,12 +11,7 @@ import {
   resetPassword,
   verifyEmail,
 } from '@/modules/auth/api/auth.api';
-import type {
-  AuthResult,
-  AuthUser,
-  LoginRequest,
-  RegisterRequest,
-} from '@/modules/auth/types/auth.types';
+import type { AuthUser, LoginRequest, RegisterRequest } from '@/modules/auth/types/auth.types';
 import type {
   ForgotPasswordFormData,
   ResendVerificationFormData,
@@ -35,21 +30,29 @@ export const authKeys = {
   session: () => [...authKeys.all, 'session'] as const,
 };
 
-/** Attempts to restore a session from the HttpOnly refresh cookie. */
+/**
+ * The backend returns an access token and a refresh token. The access token is
+ * kept in memory only; the refresh token is delivered in an HttpOnly cookie and
+ * is deliberately never persisted or cached by the SPA.
+ */
 async function restoreSession(): Promise<AuthUser | null> {
   try {
     const result = await refreshSession();
     setAccessToken(result.access_token);
     return result.user;
   } catch (error) {
-    if (isApiError(error) && (error.status === 401 || error.status === 403)) {
+    // 401 means there is no valid session. A 403 is a contract/configuration
+    // failure (currently the CSRF cookie scope), so surface it as an error
+    // instead of silently treating the user as signed out.
+    if (isApiError(error) && error.status === 401) {
+      clearAccessToken();
       return null;
     }
     throw error;
   }
 }
 
-// Lets the API client renew access tokens and retry one 401 automatically.
+// Lets the API client renew an expired access token once and retry the request.
 registerAccessTokenRefresh(async () => {
   const result = await refreshSession();
   setAccessToken(result.access_token);
@@ -78,7 +81,12 @@ export function useSession() {
     () =>
       subscribeToSessionExpired(() => {
         clearAccessToken();
+        queryClient.removeQueries({
+          predicate: (cached) => cached.queryKey[0] !== authKeys.all[0],
+        });
         queryClient.setQueryData(authKeys.session(), null);
+        useAppStore.getState().clearCompanyContext();
+        useAppStore.getState().markSessionExpired();
       }),
     [queryClient]
   );
@@ -109,12 +117,13 @@ export function useAuth() {
     isAuthenticated: session.isAuthenticated,
     isLoading: session.isLoading,
     isError: session.status === 'error',
+    error: session.error,
     refetchSession: session.refetch,
   };
 }
 
-function clearUserData(queryClient: ReturnType<typeof useQueryClient>) {
-  clearAccessToken();
+/** Removes every cached value that belongs to the previous user/session. */
+function resetUserScopedState(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.removeQueries({
     predicate: (query) => query.queryKey[0] !== authKeys.all[0],
   });
@@ -122,17 +131,26 @@ function clearUserData(queryClient: ReturnType<typeof useQueryClient>) {
   useAppStore.getState().clearCompanyContext();
 }
 
+function clearUserData(queryClient: ReturnType<typeof useQueryClient>) {
+  clearAccessToken();
+  resetUserScopedState(queryClient);
+}
+
 export function useLogin() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (body: LoginRequest) => login(body),
-    onSuccess: (result: AuthResult) => {
+    // Only the safe user profile is returned to the mutation cache. The access
+    // token stays in memory and the refresh token never leaves the cookie.
+    mutationFn: async (body: LoginRequest): Promise<AuthUser> => {
+      const result = await login(body);
       setAccessToken(result.access_token);
-      queryClient.removeQueries({
-        predicate: (query) => query.queryKey[0] !== authKeys.all[0],
-      });
-      queryClient.setQueryData(authKeys.session(), result.user);
+      return result.user;
+    },
+    onSuccess: (user) => {
+      resetUserScopedState(queryClient);
+      queryClient.setQueryData(authKeys.session(), user);
+      useAppStore.getState().clearSessionExpired();
     },
   });
 }
@@ -155,7 +173,10 @@ export function useLogout() {
         if (!isApiError(error) || error.status !== 401) throw error;
       }
     },
-    onSuccess: () => clearUserData(queryClient),
+    onSuccess: () => {
+      clearUserData(queryClient);
+      useAppStore.getState().clearSessionExpired();
+    },
   });
 }
 
@@ -164,7 +185,10 @@ export function useLogoutAll() {
 
   return useMutation({
     mutationFn: logoutAllSessions,
-    onSuccess: () => clearUserData(queryClient),
+    onSuccess: () => {
+      clearUserData(queryClient);
+      useAppStore.getState().clearSessionExpired();
+    },
   });
 }
 

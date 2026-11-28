@@ -12,8 +12,9 @@ import {
 import * as authApi from '@/modules/auth/api/auth.api';
 import { ApiErrorClass } from '@/services/api/api-error';
 import { normalizeApiError } from '@/services/api/errors';
-import { getAccessToken } from '@/services/api/access-token';
+import { getAccessToken, setAccessToken } from '@/services/api/access-token';
 import { emitSessionExpired } from '@/services/api/session-bridge';
+import { useAppStore } from '@/stores/app.store';
 
 vi.mock('@/modules/auth/api/auth.api', () => ({
   login: vi.fn(),
@@ -62,13 +63,16 @@ function wrapperFor(queryClient: QueryClient) {
 
 function createQueryClient() {
   return new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: { queries: { retry: false, retryDelay: 0 }, mutations: { retry: false } },
   });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  setAccessToken(null);
+  useAppStore.setState({ sessionExpired: false });
+  useAppStore.getState().clearCompanyContext();
 });
 
 describe('session restoration', () => {
@@ -98,6 +102,23 @@ describe('session restoration', () => {
     expect(getAccessToken()).toBeNull();
   });
 
+  it('does not treat a 403 as a signed-out session', async () => {
+    refreshMock.mockRejectedValue(
+      new ApiErrorClass(
+        normalizeApiError(403, {
+          error: { code: 'csrf_failed', message: 'A valid CSRF token is required.' },
+        })
+      )
+    );
+    const queryClient = createQueryClient();
+
+    const { result } = renderHook(() => useSession(), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.status).toBe('error'));
+  });
+
   it('surfaces server failures instead of silently signing the user out', async () => {
     refreshMock.mockRejectedValue(
       new ApiErrorClass(
@@ -122,10 +143,16 @@ describe('session restoration', () => {
     });
 
     await waitFor(() => expect(result.current.status).toBe('authenticated'));
+    queryClient.setQueryData(['workspaces', 'setup', 'user-id'], { workspace: {} });
+    useAppStore.getState().setCompanyContext({ companyId: 'company-1' });
+
     act(() => emitSessionExpired());
 
     await waitFor(() => expect(result.current.status).toBe('unauthenticated'));
     expect(getAccessToken()).toBeNull();
+    expect(useAppStore.getState().sessionExpired).toBe(true);
+    expect(useAppStore.getState().companyId).toBeNull();
+    expect(queryClient.getQueryData(['workspaces', 'setup', 'user-id'])).toBeUndefined();
   });
 });
 
@@ -139,8 +166,9 @@ describe('login', () => {
       wrapper: wrapperFor(queryClient),
     });
 
+    let returned: unknown;
     await act(async () => {
-      await result.current.mutateAsync({
+      returned = await result.current.mutateAsync({
         email: 'asha@veyro.test',
         password: 'veyro12345',
       });
@@ -151,6 +179,24 @@ describe('login', () => {
     expect(queryClient.getQueryData(['workspaces'])).toBeUndefined();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
+    expect(returned).toEqual(authResult.user);
+    expect(JSON.stringify(returned)).not.toContain('refresh-token');
+  });
+
+  it('clears the expired-session notice after a successful login', async () => {
+    loginMock.mockResolvedValue(authResult);
+    const queryClient = createQueryClient();
+    useAppStore.getState().markSessionExpired();
+
+    const { result } = renderHook(() => useLogin(), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({ email: 'asha@veyro.test', password: 'veyro12345' });
+    });
+
+    expect(useAppStore.getState().sessionExpired).toBe(false);
   });
 });
 

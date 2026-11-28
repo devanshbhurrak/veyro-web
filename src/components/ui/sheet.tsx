@@ -8,6 +8,8 @@ const Sheet = DialogPrimitive.Root;
 const SheetTrigger = DialogPrimitive.Trigger;
 const SheetPortal = DialogPrimitive.Portal;
 const SheetClose = DialogPrimitive.Close;
+const SheetTitle = DialogPrimitive.Title;
+const SheetDescription = DialogPrimitive.Description;
 
 const SheetOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
@@ -69,4 +71,4 @@ function X({ className, ...props }: React.SVGProps<SVGSVGElement>) {
   );
 }
 
-export { Sheet, SheetTrigger, SheetContent, SheetClose };
+export { Sheet, SheetTrigger, SheetContent, SheetClose, SheetTitle, SheetDescription };

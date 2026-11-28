@@ -1,5 +1,3 @@
-@tailwindcss;
-
 @layer base {
   html {
     @apply antialiased;

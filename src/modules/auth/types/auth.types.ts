@@ -13,7 +13,12 @@ export interface AuthUser {
 
 export interface AuthResult {
   access_token: string;
-  refresh_token: string;
+  /**
+   * Returned to non-browser API clients only. Browser requests authenticate
+   * with the HttpOnly refresh cookie, so this field is intentionally absent
+   * and must not be copied into JavaScript-readable storage.
+   */
+  refresh_token?: string;
   token_type: string;
   expires_in: number;
   refresh_expires_in: number;
